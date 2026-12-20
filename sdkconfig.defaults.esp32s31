@@ -1,20 +1,12 @@
 # The ESP32-S31 Function CoreBoard: LTE on the S31's own radio, the sensor on its gigabit port (on-chip EMAC and a
 # Motorcomm YT8531 PHY over RGMII).
 CONFIG_HEAP_TLSF_USE_ROM_IMPL=n
-CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
 # PSRAM changes some Wi-Fi and lwIP defaults; keep the ones the radio is tested with. The Wi-Fi driver only brings
 # the radio up here, and static TX buffers would take about 26 KB of internal RAM the receiver needs.
-CONFIG_ESP_WIFI_RX_BA_WIN=6
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER=y
 # (Dynamic TX buffers with PSRAM allocation need this; it also lets the board boot without PSRAM.)
 CONFIG_SPIRAM_IGNORE_NOTFOUND=y
 CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=4
-# The Ethernet driver's internal RAM comes from Wi-Fi code that need not sit in IRAM (the S31's IRAM is heap RAM):
-# Wi-Fi carries no traffic here.
-CONFIG_ESP_WIFI_IRAM_OPT=n
-CONFIG_ESP_WIFI_EXTRA_IRAM_OPT=n
-CONFIG_ESP_WIFI_RX_IRAM_OPT=n
-CONFIG_ESP_WIFI_SLP_IRAM_OPT=n
 
 # The board's 16 MB octal PSRAM. The radio keeps internal RAM; the Ethernet DMA buffers and the network stack's
 # allocations go to PSRAM. 250 MHz also gives the EMAC its 125 MHz RGMII clock (at 200 MHz it cannot derive it).

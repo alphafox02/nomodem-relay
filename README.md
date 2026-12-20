@@ -92,22 +92,23 @@ cell. The laptop sent a 24-byte numbered reading every 2 seconds for 150 seconds
 | | |
 |---|---|
 | Readings the board received over Ethernet | 75 of 75 |
-| Readings that reached the server over LTE | 40-59 of 75 |
-| Replies back at the laptop | 9 |
-| Round trip | 0.35 s on a fresh link; up to 16 s for readings that waited out a re-sign-in |
-| Lowest free internal RAM | 1.3 KB |
+| Readings that reached the server over LTE | 52 of 75 |
+| Replies back at the laptop | 29-41 (three runs) |
+| Round trip | 1.4-3.2 s on average; up to 12 s for readings that waited out a re-sign-in |
+| Lowest free internal RAM | 7 KB |
 
 The Ethernet side never dropped a reading, and the queue carried readings across every re-sign-in. Most losses
-happen on the cellular side. Replies suffer most, because the board gets a new address each time it signs in again
-and a late reply goes to the old one. A server that answers quickly does better. Use the uplink for data that
-matters, and treat replies as a bonus.
+happen on the cellular side, around the moments the link drops. Replies suffer most, because the board gets a new
+address each time it signs in again and a late reply goes to the old one. A server that answers quickly does better.
+Use the uplink for data that matters, and treat replies as a bonus.
 
 ## Memory
 
 Internal RAM is tight on the S31 with LTE running. The relay keeps it that way by putting the Ethernet buffers, the
-network stack's buffers and its own queue in PSRAM. It also builds the Wi-Fi driver, which only brings the radio up
-here, without its IRAM speed options. `sdkconfig.defaults.esp32s31` has the details. If you add to the app, keep
-large buffers out of internal RAM.
+network stack's buffers and its own queue in PSRAM, and NoModem keeps the Wi-Fi driver, which only brings the radio
+up, to two receive buffers. `sdkconfig.defaults.esp32s31` has the details. Leave Wi-Fi's IRAM options on: with its
+code in flash the relay had more free RAM, but the radio's timing slipped and far fewer replies made it back. If you
+add to the app, keep large buffers out of internal RAM.
 
 ## Licence
 
