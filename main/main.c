@@ -27,6 +27,18 @@ void lab_console_start(void);
 #define STATS_EVERY_MS 60000
 /* After a refused send, wait before the next one: the link takes about one datagram a second. */
 #define BACKOFF_MS    500
+/* Acknowledged mode (CONFIG_LTE_RELAY_ACK): a 2-byte sequence number before each datagram, up to ACK_WINDOW
+ * datagrams waiting for their answer, each sent again RESEND_MS after the last try and after every new sign-in. */
+#define ACK_HEADER    2
+#define ACK_WINDOW    4
+#define RESEND_MS     4000
+#ifdef CONFIG_LTE_RELAY_ACK
+#define RELAY_ACK     1
+#define SENSOR_MAX    (RELAY_MAX - ACK_HEADER)
+#else
+#define RELAY_ACK     0
+#define SENSOR_MAX    RELAY_MAX
+#endif
 
 static const char *TAG = "lte_relay";
 
@@ -34,6 +46,8 @@ static EventGroupHandle_t events;
 #define GOT_IP_BIT BIT0
 
 static esp_netif_t *lte;
+/* Counts the times LTE got an address (event task); the relay loop resends what is unanswered when it changes. */
+static volatile uint32_t lte_ups;
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -41,6 +55,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 	if (base == IP_EVENT && id == IP_EVENT_PPP_GOT_IP) {
 		const ip_event_got_ip_t *event = data;
 		esp_netif_set_default_netif(lte);
+		lte_ups++;
 		xEventGroupSetBits(events, GOT_IP_BIT);
 		ESP_LOGI(TAG, "LTE up: " IPSTR, IP2STR(&event->ip_info.ip));
 	} else if (base == IP_EVENT && id == IP_EVENT_PPP_LOST_IP) {
@@ -65,10 +80,15 @@ static uint32_t now_ms(void)
 /* Datagrams waiting for a link, oldest first. In PSRAM: internal RAM belongs to the radio. */
 struct held {
 	uint8_t size;
-	uint8_t data[RELAY_MAX];
+	bool acked;		/* acknowledged mode: answered, removed once it reaches the head */
+	uint8_t sends;		/* acknowledged mode: tries so far */
+	uint16_t seq;
+	uint32_t sent_at;	/* acknowledged mode: last try, ms */
+	uint8_t data[SENSOR_MAX];
 };
 static struct held *queue;
 static unsigned head, count;
+static uint16_t next_seq;
 
 static bool queue_init(void)
 {
@@ -85,15 +105,95 @@ static bool queue_push(const uint8_t *data, size_t size)
 		count--;
 	}
 	struct held *slot = &queue[(head + count) % CONFIG_LTE_RELAY_QUEUE];
-	slot->size = (uint8_t)size;
+	*slot = (struct held){.size = (uint8_t)size, .seq = next_seq++};
 	memcpy(slot->data, data, size);
 	count++;
 	return room;
 }
 
+static void queue_pop(void)
+{
+	head = (head + 1U) % CONFIG_LTE_RELAY_QUEUE;
+	count--;
+}
+
+static struct held *queue_at(unsigned i)
+{
+	return &queue[(head + i) % CONFIG_LTE_RELAY_QUEUE];
+}
+
 static struct {
-	unsigned in, out, too_big, pushed_out, replies, refused;
+	unsigned in, out, too_big, pushed_out, replies, refused, acked, resent;
 } stats;
+
+/* Acknowledged mode: an answer starting with seq. Returns true when it answers a datagram for the first time. */
+static bool ack(uint16_t seq)
+{
+	const unsigned window = MIN(count, ACK_WINDOW);
+	bool fresh = false;
+	for (unsigned i = 0; i < window; i++) {
+		struct held *h = queue_at(i);
+		if (h->seq == seq && h->sends > 0 && !h->acked) {
+			h->acked = true;
+			stats.acked++;
+			fresh = true;
+			break;
+		}
+	}
+	while (count > 0 && queue_at(0)->acked) queue_pop();
+	return fresh;
+}
+
+/* Acknowledged mode: the first datagram in the window that is due, or NULL. */
+static struct held *ack_due(uint32_t now)
+{
+	const unsigned window = MIN(count, ACK_WINDOW);
+	for (unsigned i = 0; i < window; i++) {
+		struct held *h = queue_at(i);
+		if (!h->acked && (h->sends == 0 || now - h->sent_at >= RESEND_MS)) return h;
+	}
+	return NULL;
+}
+
+/* Acknowledged mode: after a new sign-in, every unanswered datagram in the window is due again (the old link's
+ * answers went to the old address). */
+static void ack_relink(uint32_t now)
+{
+	const unsigned window = MIN(count, ACK_WINDOW);
+	for (unsigned i = 0; i < window; i++) {
+		struct held *h = queue_at(i);
+		if (h->sends > 0 && !h->acked) h->sent_at = now - RESEND_MS;
+	}
+}
+
+/* Send the next datagram that is due. false when the stack refused it. */
+static bool forward(int uplink, const struct sockaddr_in *server)
+{
+	if (!RELAY_ACK) {
+		const struct held *next = queue_at(0);
+		if (sendto(uplink, next->data, next->size, 0, (const struct sockaddr *)server, sizeof(*server)) !=
+		    next->size) return false;
+		stats.out++;
+		queue_pop();
+		return true;
+	}
+	const uint32_t now = now_ms();
+	struct held *next = ack_due(now);
+	if (next == NULL) return true;
+	uint8_t packet[RELAY_MAX];
+	packet[0] = (uint8_t)(next->seq >> 8);
+	packet[1] = (uint8_t)next->seq;
+	memcpy(packet + ACK_HEADER, next->data, next->size);
+	const int size = ACK_HEADER + next->size;
+	if (sendto(uplink, packet, (size_t)size, 0, (const struct sockaddr *)server, sizeof(*server)) != size) {
+		return false;
+	}
+	if (next->sends++ == 0) stats.out++;
+	else stats.resent++;
+	if (next->sends == UINT8_MAX) next->sends = 1;	/* stays "sent"; never wraps to 0 */
+	next->sent_at = now;
+	return true;
+}
 
 static int udp_socket(uint32_t address, uint16_t port)
 {
@@ -133,7 +233,7 @@ static void relay(void)
 
 	struct sockaddr_in sensor = {0};
 	uint8_t buf[256];
-	uint32_t hold_until = 0, last_stats = now_ms();
+	uint32_t hold_until = 0, last_stats = now_ms(), ups_seen = lte_ups;
 	for (;;) {
 		fd_set ready;
 		FD_ZERO(&ready);
@@ -144,8 +244,8 @@ static void relay(void)
 			if (FD_ISSET(wired, &ready)) {
 				socklen_t len = sizeof(sensor);
 				const int n = recvfrom(wired, buf, sizeof(buf), 0, (struct sockaddr *)&sensor, &len);
-				if (n > RELAY_MAX) {
-					if (!stats.too_big++) ESP_LOGW(TAG, "datagrams over %d bytes are dropped", RELAY_MAX);
+				if (n > SENSOR_MAX) {
+					if (!stats.too_big++) ESP_LOGW(TAG, "datagrams over %d bytes are dropped", SENSOR_MAX);
 				} else if (n > 0) {
 					stats.in++;
 					if (!queue_push(buf, (size_t)n)) stats.pushed_out++;
@@ -155,24 +255,26 @@ static void relay(void)
 				struct sockaddr_in from;
 				socklen_t len = sizeof(from);
 				const int n = recvfrom(uplink, buf, sizeof(buf), 0, (struct sockaddr *)&from, &len);
-				if (n > 0 && from.sin_addr.s_addr == server.sin_addr.s_addr && sensor.sin_port != 0 &&
-				    sendto(wired, buf, (size_t)n, 0, (const struct sockaddr *)&sensor, sizeof(sensor)) == n) {
+				int skip = 0;
+				if (n > 0 && from.sin_addr.s_addr == server.sin_addr.s_addr && RELAY_ACK) {
+					/* Only an answer's first copy goes on to the sensor. */
+					skip = n >= ACK_HEADER && ack((uint16_t)(buf[0] << 8 | buf[1])) ? ACK_HEADER : n;
+				}
+				if (n > skip && from.sin_addr.s_addr == server.sin_addr.s_addr && sensor.sin_port != 0 &&
+				    sendto(wired, buf + skip, (size_t)(n - skip), 0, (const struct sockaddr *)&sensor,
+					   sizeof(sensor)) == n - skip) {
 					stats.replies++;
 				}
 			}
 		}
-		/* Forward the oldest waiting datagram while the link is up. */
-		if (count > 0 && lte_up() && (int32_t)(now_ms() - hold_until) >= 0) {
-			const struct held *next = &queue[head];
-			if (sendto(uplink, next->data, next->size, 0, (const struct sockaddr *)&server, sizeof(server)) ==
-			    next->size) {
-				stats.out++;
-				head = (head + 1U) % CONFIG_LTE_RELAY_QUEUE;
-				count--;
-			} else {
-				stats.refused++;
-				hold_until = now_ms() + BACKOFF_MS;
-			}
+		if (RELAY_ACK && ups_seen != lte_ups) {
+			ups_seen = lte_ups;
+			ack_relink(now_ms());
+		}
+		/* Forward while the link is up: the oldest datagram, or in acknowledged mode the next one due. */
+		if (count > 0 && lte_up() && (int32_t)(now_ms() - hold_until) >= 0 && !forward(uplink, &server)) {
+			stats.refused++;
+			hold_until = now_ms() + BACKOFF_MS;
 		}
 		if (now_ms() - last_stats >= STATS_EVERY_MS) {
 			last_stats = now_ms();
@@ -180,6 +282,7 @@ static void relay(void)
 				 "replies %u; cable %s, LTE %s; internal heap lowest %u", stats.in, stats.out, count,
 				 stats.pushed_out, stats.too_big, stats.replies, wired_link_up() ? "in" : "out",
 				 lte_up() ? "up" : "down", (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+			if (RELAY_ACK) ESP_LOGI(TAG, "acknowledged %u, sent again %u", stats.acked, stats.resent);
 		}
 	}
 }

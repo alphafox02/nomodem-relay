@@ -32,7 +32,7 @@ over LTE and get replies back. The device needs no cellular hardware and no chan
 The relay carries what NoModem's LTE link can carry: short messages, about one a second at best, with some loss
 and a link that re-signs in now and then (see NoModem's [ESP32-S31 page](nomodem/docs/esp32s31.md)). It suits
 readings, alarms and small commands. It isn't for web browsing, streaming or anything that needs a steady
-connection. If delivery matters, put a sequence number in your messages and have the server acknowledge them.
+connection. If delivery matters, turn on acknowledged delivery (below).
 
 ## Build
 
@@ -73,6 +73,7 @@ the radio's pads alone.
 | `LTE_RELAY_WIRED_ADDRESS` | `192.168.77.1` | Board address on the Ethernet side (/24) |
 | `LTE_RELAY_PORT` | `5000` | Port devices send to |
 | `LTE_RELAY_QUEUE` | `32` | Datagrams held while LTE is down |
+| `LTE_RELAY_ACK` | off | Resend until the server acknowledges |
 
 ## Try it
 
@@ -101,6 +102,17 @@ The Ethernet side never dropped a reading, and the queue carried readings across
 happen on the cellular side, around the moments the link drops. Replies suffer most, because the board gets a new
 address each time it signs in again and a late reply goes to the old one. A server that answers quickly does better.
 Use the uplink for data that matters, and treat replies as a bonus.
+
+## Acknowledged delivery
+
+With `LTE_RELAY_ACK` on, what the cellular side loses is sent again. The board puts a 2-byte sequence number (big-endian)
+in front of each datagram and keeps it until the server answers with a datagram that starts with the same 2 bytes;
+whatever follows those 2 bytes goes back to the sensor. Unanswered datagrams are sent again after 4 seconds and after
+every new sign-in, up to four at a time. An echo server already answers correctly. The server sees some datagrams
+more than once, so it should use the number to drop repeats, and sensor datagrams can be 50 bytes at most.
+
+In the same lab test, all 75 readings reached the server in both runs, against 51-52 without acknowledgements. The
+price is time: readings queue behind the ones being sent again, so the average round trip grew to 13-19 s.
 
 ## Memory
 

@@ -33,4 +33,14 @@ menu "LTE relay"
         help
             While the board signs in again, datagrams wait here; when it is full the oldest one goes.
 
+    config LTE_RELAY_ACK
+        bool "Resend until the server acknowledges"
+        default n
+        help
+            The board puts a 2-byte sequence number (big-endian) in front of each datagram it forwards and keeps
+            the datagram until the server answers with a datagram that starts with the same 2 bytes. Anything
+            after those 2 bytes goes to the sensor. Unanswered datagrams are sent again after a few seconds and
+            after every new sign-in, so the server may see one twice: use the number to drop repeats. Sensor
+            datagrams can then be 50 bytes at most.
+
 endmenu
