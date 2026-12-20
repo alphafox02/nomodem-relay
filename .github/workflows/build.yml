@@ -1,0 +1,21 @@
+# Build check for the ESP32-S31 with ESP-IDF master (the S31 is a preview target there): the relay without the lab
+# settings, so it cannot transmit. Runs on pushes and pull requests, or by hand.
+name: build
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Build
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py --preview -B build set-target esp32s31
+          idf.py -B build build

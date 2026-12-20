@@ -1,0 +1,36 @@
+menu "LTE relay"
+
+    config LTE_RELAY_SERVER
+        string "Server address"
+        default "192.0.2.1"
+        help
+            The IPv4 address the board forwards sensor datagrams to over LTE. Replies from it go back to the
+            sensor that sent last.
+
+    config LTE_RELAY_SERVER_PORT
+        int "Server UDP port"
+        range 1 65535
+        default 9000
+
+    config LTE_RELAY_PORT
+        int "UDP port sensors send to"
+        range 1 65535
+        default 5000
+        help
+            The board listens on this port on its wired address.
+
+    config LTE_RELAY_WIRED_ADDRESS
+        string "Board address on the wired side"
+        default "192.168.77.1"
+        help
+            The board's address on the Ethernet port (a /24). It hands out addresses from the same /24 to
+            whatever plugs in.
+
+    config LTE_RELAY_QUEUE
+        int "Datagrams kept while there is no LTE link"
+        range 1 256
+        default 32
+        help
+            While the board signs in again, datagrams wait here; when it is full the oldest one goes.
+
+endmenu

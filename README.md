@@ -1,0 +1,114 @@
+# nomodem-relay: an Ethernet sensor relay over LTE (ESP32-S31)
+
+This app turns the ESP32-S31 Function CoreBoard into a small cellular uplink for a wired device, using
+[NoModem](https://github.com/jonathanmuller/NoModem) for the LTE side. Plug a
+sensor, a PLC or any small computer into the board's Ethernet port, and it can send short UDP messages to a server
+over LTE and get replies back. The device needs no cellular hardware and no changes beyond pointing it at the board.
+
+```
+ sensor ──Ethernet──▶ CoreBoard 192.168.77.1:5000 ──LTE──▶ your server :9000
+        ◀─────────── replies to the last sender ◀────────
+```
+
+> **Lab only.** The relay transmits LTE like the rest of NoModem's connecting apps, so the same rule applies: a
+> cabled or shielded setup, a test cell you are allowed to use, and permission to transmit on its frequencies
+> ([NoModem's README](https://github.com/jonathanmuller/NoModem#connect-to-a-real-network-lab)). Transmission
+> is off unless the build turns it on.
+
+## What it does
+
+- The board's Ethernet side has a fixed address (192.168.77.1 by default) and a DHCP server, so a device that asks
+  for an address gets one.
+- The device sends UDP datagrams of up to 52 bytes to port 5000. Larger ones are dropped and counted.
+- The board forwards each datagram over LTE to the server and port you configure. Replies from that server go back
+  to whichever device sent last.
+- When the cellular link drops, datagrams wait in a queue in PSRAM (32 by default) until the board signs in again.
+  If the queue fills, the oldest datagram is dropped.
+- Once a minute the console prints counts: received, forwarded, waiting, dropped and replies, plus the cable and LTE
+  state.
+
+## What to expect
+
+The relay carries what NoModem's LTE link can carry: short messages, about one a second at best, with some loss
+and a link that re-signs in now and then (see NoModem's [ESP32-S31 page](nomodem/docs/esp32s31.md)). It suits
+readings, alarms and small commands. It isn't for web browsing, streaming or anything that needs a steady
+connection. If delivery matters, put a sequence number in your messages and have the server acknowledge them.
+
+## Build
+
+NoModem comes in as a submodule, so clone with it:
+
+```sh
+git clone --recursive https://github.com/alphafox02/nomodem-relay
+cd nomodem-relay
+. ~/esp/esp-idf-master/export.sh     # the S31 needs ESP-IDF master for now
+idf.py --preview set-target esp32s31
+idf.py menuconfig                   # "LTE relay": server address and port, wired address, port, queue length
+idf.py build
+idf.py -p /dev/ttyUSB0 flash
+```
+
+That build only listens. For the lab, describe your cell in `nomodem/private/lab_cell/sdkconfig.cell` as in
+NoModem's [getting started](nomodem/docs/getting-started.md) guide, then build with `LTE_RELAY_LAB=1`, which also
+lets the radio transmit:
+
+```sh
+LTE_RELAY_LAB=1 idf.py --preview set-target esp32s31
+LTE_RELAY_LAB=1 idf.py build
+```
+
+Load the SoftSIM after each reset, as for NoModem's own apps:
+
+```sh
+python3 nomodem/scripts/load_sim.py --port /dev/ttyACM0 path/to/profile.txt
+```
+
+The relay uses the board's 16 MB PSRAM and its gigabit port (on-chip EMAC and a Motorcomm YT8531 PHY), and leaves
+the radio's pads alone.
+
+| Setting | Default | |
+|---|---|---|
+| `LTE_RELAY_SERVER` | `192.0.2.1` | Server address (IPv4) |
+| `LTE_RELAY_SERVER_PORT` | `9000` | Server UDP port |
+| `LTE_RELAY_WIRED_ADDRESS` | `192.168.77.1` | Board address on the Ethernet side (/24) |
+| `LTE_RELAY_PORT` | `5000` | Port devices send to |
+| `LTE_RELAY_QUEUE` | `32` | Datagrams held while LTE is down |
+
+## Try it
+
+On the wired device (a laptop works):
+
+```sh
+echo -n "temp=21.4" | nc -u -w 3 192.168.77.1 5000
+```
+
+On the server, anything that answers UDP will do, for example a small echo server on port 9000.
+
+## Lab results
+
+The test used a laptop on the board's Ethernet port as the sensor and a UDP echo server behind a 10 MHz srsRAN lab
+cell. The laptop sent a 24-byte numbered reading every 2 seconds for 150 seconds.
+
+| | |
+|---|---|
+| Readings the board received over Ethernet | 75 of 75 |
+| Readings that reached the server over LTE | 40-59 of 75 |
+| Replies back at the laptop | 9 |
+| Round trip | 0.35 s on a fresh link; up to 16 s for readings that waited out a re-sign-in |
+| Lowest free internal RAM | 1.3 KB |
+
+The Ethernet side never dropped a reading, and the queue carried readings across every re-sign-in. Most losses
+happen on the cellular side. Replies suffer most, because the board gets a new address each time it signs in again
+and a late reply goes to the old one. A server that answers quickly does better. Use the uplink for data that
+matters, and treat replies as a bonus.
+
+## Memory
+
+Internal RAM is tight on the S31 with LTE running. The relay keeps it that way by putting the Ethernet buffers, the
+network stack's buffers and its own queue in PSRAM. It also builds the Wi-Fi driver, which only brings the radio up
+here, without its IRAM speed options. `sdkconfig.defaults.esp32s31` has the details. If you add to the app, keep
+large buffers out of internal RAM.
+
+## Licence
+
+AGPL-3.0-or-later, like NoModem (see `LICENSE`). NoModem itself is in `nomodem/` with its own licences and credits.

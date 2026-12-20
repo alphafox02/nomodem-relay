@@ -1,0 +1,5 @@
+# The cabled, shielded lab only: the radio may transmit.
+# Used when LTE_RELAY_LAB=1 is in the environment at configure time (CMakeLists.txt).
+CONFIG_LTE_NETIF_ALLOW_TX=y
+# The lab EPC's gateway (srsepc's default SGi address), where the test echo server listens.
+CONFIG_LTE_RELAY_SERVER="172.16.0.1"
