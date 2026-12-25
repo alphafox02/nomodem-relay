@@ -27,6 +27,9 @@ void lab_console_start(void);
 #define STATS_EVERY_MS 60000
 /* After a refused send, wait before the next one: the link takes about one datagram a second. */
 #define BACKOFF_MS    500
+/* While idle, send an empty datagram to the server this often so the connected link keeps its address instead of
+ * signing in again (the hold window tears down after a few idle seconds). Kept well under that window. */
+#define KEEPALIVE_MS  5000
 /* Acknowledged mode (CONFIG_LTE_RELAY_ACK): a 2-byte sequence number before each datagram, up to ACK_WINDOW
  * datagrams waiting for their answer, each sent again RESEND_MS after the last try and after every new sign-in. */
 #define ACK_HEADER    2
@@ -233,7 +236,7 @@ static void relay(void)
 
 	struct sockaddr_in sensor = {0};
 	uint8_t buf[256];
-	uint32_t hold_until = 0, last_stats = now_ms(), ups_seen = lte_ups;
+	uint32_t hold_until = 0, last_stats = now_ms(), ups_seen = lte_ups, last_uplink = now_ms();
 	for (;;) {
 		fd_set ready;
 		FD_ZERO(&ready);
@@ -272,9 +275,18 @@ static void relay(void)
 			ack_relink(now_ms());
 		}
 		/* Forward while the link is up: the oldest datagram, or in acknowledged mode the next one due. */
-		if (count > 0 && lte_up() && (int32_t)(now_ms() - hold_until) >= 0 && !forward(uplink, &server)) {
-			stats.refused++;
-			hold_until = now_ms() + BACKOFF_MS;
+		if (count > 0 && lte_up() && (int32_t)(now_ms() - hold_until) >= 0) {
+			if (forward(uplink, &server)) last_uplink = now_ms();
+			else {
+				stats.refused++;
+				hold_until = now_ms() + BACKOFF_MS;
+			}
+		}
+		/* Idle: a periodic empty datagram keeps the connected link (and its address) alive, so sensor traffic
+		 * that resumes after a quiet spell is not met with a fresh sign-in. The server ignores it. */
+		else if (lte_up() && (int32_t)(now_ms() - (last_uplink + KEEPALIVE_MS)) >= 0) {
+			(void)sendto(uplink, buf, 0, 0, (const struct sockaddr *)&server, sizeof(server));
+			last_uplink = now_ms();
 		}
 		if (now_ms() - last_stats >= STATS_EVERY_MS) {
 			last_stats = now_ms();
