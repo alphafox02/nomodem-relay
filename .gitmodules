@@ -1,3 +1,4 @@
 [submodule "nomodem"]
 	path = nomodem
 	url = https://github.com/alphafox02/NoModem.git
+	branch = esp32s31
