@@ -23,4 +23,11 @@ menu "Wired UMTS lab"
             initiate RF transmission after on-board broadcast validation.
             Use only with the attenuated Band VII lab fixture. One session
             per boot, with at most eight sensor exchanges.
+    config UMTS_WIRED_TUNNEL_PEER
+        bool "Use the lab host tunnel responder (192.0.2.1)"
+        depends on UMTS_WIRED_AUTONOMOUS
+        default n
+        help
+            Select the host-side UDP fixture bound to sgsntun. Leave off
+            to use the usual 192.0.2.2 responder in the s31-echo namespace.
 endmenu
