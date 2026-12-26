@@ -1,4 +1,19 @@
-# nomodem-relay: an Ethernet sensor relay over LTE (ESP32-S31)
+# ESP32-S31 Ethernet sensor relay
+
+Choose one firmware image for the ESP32-S31 Function CoreBoard. Both use
+the wired UDP service at `192.168.77.1:5000` by default and accept messages
+up to 52 bytes. Changing modes requires flashing the other image.
+
+| Image | Project | Operation |
+| --- | --- | --- |
+| LTE | Repository root | Configurable server, queued delivery and reconnect |
+| Experimental UMTS | [umts/](umts/README.md) | One host-assisted 3G session with up to eight requests to an isolated lab fixture |
+
+Use `git submodule update --init` after switching revisions. Both images
+build against the pinned [NoModem S31 fork](https://github.com/alphafox02/NoModem/tree/esp32s31).
+Keep radio testing on an isolated, attenuated lab setup.
+
+## LTE relay
 
 This app turns the ESP32-S31 Function CoreBoard into a small cellular uplink for a wired device, using
 [NoModem](https://github.com/jonathanmuller/NoModem) for the LTE side. Plug a

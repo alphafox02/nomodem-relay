@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+cmake_minimum_required(VERSION 3.22)
+set(ENV{IDF_COMPONENT_MANAGER} 0)
+get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(nm "${root}/nomodem")
+if(NOT EXISTS "${nm}/apps/umts_prach/main/lab_wired.h")
+  message(FATAL_ERROR "Run git submodule update --init from the relay root to load the matching NoModem commit")
+endif()
+set(EXTRA_COMPONENT_DIRS "${nm}/components/common")
+set(SDKCONFIG_DEFAULTS "${nm}/components/modem/lte_netif/sdkconfig.lte"
+                       "${root}/sdkconfig.defaults.esp32s31"
+                       "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(MINIMAL_BUILD ON)
+project(umts_relay)
+if(NOT CONFIG_IDF_TARGET_ESP32S31 OR NOT CONFIG_UMTS_PUBLIC_LAB_SIM OR NOT CONFIG_SPIRAM_SPEED_250M)
+  message(FATAL_ERROR "The wired UMTS lab requires S31, the public test profile and the 250 MHz RGMII clock setting")
+endif()
+idf_component_get_property(radio_lib esp_sdr COMPONENT_LIB)
+target_compile_definitions(${radio_lib} PRIVATE S31_TX_SETUP_TRACE=1 S31_PRACH_REUSE=1)

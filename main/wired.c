@@ -92,7 +92,11 @@ esp_netif_t *wired_start(void)
 
 	/* A fixed address and a DHCP server; never the default route (the uplink is LTE). */
 	esp_netif_inherent_config_t base = ESP_NETIF_INHERENT_DEFAULT_ETH();
+#ifdef CONFIG_RELAY_STATIC_LINK
+	base.flags = ESP_NETIF_FLAG_AUTOUP;
+#else
 	base.flags = (esp_netif_flags_t)(ESP_NETIF_DHCP_SERVER | ESP_NETIF_FLAG_AUTOUP);
+#endif
 	base.ip_info = &ip;
 	base.route_prio = 1;
 	const esp_netif_config_t netif_config = {.base = &base, .stack = ESP_NETIF_NETSTACK_DEFAULT_ETH};
@@ -111,7 +115,7 @@ esp_netif_t *wired_start(void)
 		(void)esp_event_handler_unregister(ETH_EVENT, ESP_EVENT_ANY_ID, on_eth_event);
 		goto fail;
 	}
-	ESP_LOGI(TAG, "wired side at " IPSTR "/24, handing out addresses", IP2STR(&ip.ip));
+	ESP_LOGI(TAG, "wired side at " IPSTR "/24", IP2STR(&ip.ip));
 	return netif;
 
 fail:

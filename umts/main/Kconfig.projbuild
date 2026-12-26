@@ -1,0 +1,17 @@
+rsource "../../nomodem/apps/umts_prach/main/Kconfig.projbuild"
+
+menu "Wired UMTS lab"
+    config LTE_RELAY_PORT
+        int "UDP port for the wired sensor"
+        range 1 65535
+        default 5000
+    config LTE_RELAY_WIRED_ADDRESS
+        string "Ethernet IPv4 address on the sensor /24"
+        default "192.168.77.1"
+    config RELAY_STATIC_LINK
+        bool "Disable DHCP server on the wired side"
+        default n
+        help
+            Use this on a directly connected PC with a fixed address.
+            Both endpoints must have distinct addresses in the same /24.
+endmenu

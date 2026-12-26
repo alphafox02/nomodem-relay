@@ -1,12 +1,13 @@
-# Build check for the ESP32-S31 with ESP-IDF master (the S31 is a preview target there): the relay without the lab
-# settings, so it cannot transmit. Runs on pushes and pull requests, or by hand.
+# Compile both S31 images. Only the loopback unit test runs on the runner.
 name: build
 on:
   workflow_dispatch:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
-  build:
+  lte:
     runs-on: ubuntu-latest
     container: espressif/idf:latest
     steps:
@@ -19,3 +20,19 @@ jobs:
           . "$IDF_PATH/export.sh"
           idf.py --preview -B build set-target esp32s31
           idf.py -B build build
+
+  umts:
+    runs-on: ubuntu-latest
+    container: espressif/idf:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Exercise the wired adapter on loopback
+        run: sh umts/test.sh
+      - name: Build the isolated 3G lab image
+        shell: bash
+        working-directory: umts
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py --preview -DIDF_TARGET=esp32s31 build
