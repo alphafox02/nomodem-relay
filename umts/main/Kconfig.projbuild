@@ -15,14 +15,22 @@ menu "Wired UMTS lab"
             Use this on a directly connected PC with a fixed address.
             Both endpoints must have distinct addresses in the same /24.
     config UMTS_WIRED_AUTONOMOUS
-        bool "Start one conducted lab session on the first Ethernet datagram"
+        bool "Start a conducted lab session on the first Ethernet datagram"
         depends on UMTS_PUBLIC_LAB_SIM && IDF_TARGET_ESP32S31
         default n
         help
             No serial arming step. A packet on the isolated wired port may
             initiate RF transmission after on-board broadcast validation.
-            Use only with the attenuated Band VII lab fixture. One session
-            per boot, with at most eight sensor exchanges.
+            Use only with the attenuated Band VII lab fixture. Each session
+            allows up to eight requests. By default, run once per boot.
+    config UMTS_WIRED_REARM
+        bool "Accept another Ethernet session after clean release"
+        depends on UMTS_WIRED_AUTONOMOUS
+        default n
+        help
+            Keep the wired socket open between sessions. A new datagram,
+            including one queued during release, can start a fresh attach.
+            A failed session stops the relay until reboot.
     config UMTS_WIRED_TUNNEL_PEER
         bool "Use the lab host tunnel responder (192.0.2.1)"
         depends on UMTS_WIRED_AUTONOMOUS
