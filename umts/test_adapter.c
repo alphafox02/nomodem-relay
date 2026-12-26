@@ -45,6 +45,20 @@ int main(void)
 		assert(recv(s,reply,sizeof reply,0)==LAB_REPLY_MAX);
 		assert(!memcmp(data,reply,LAB_REPLY_MAX));
 	}
+	/* A new sender arrives while the old bearer is closing. Its datagram
+	 * stays in the socket queue until the next access starts. */
+	assert(send(sensors[0],data,12,0)==12);
+	assert(lab_wired_read(reply,sizeof reply)==12);
+	assert(send(sensors[1],data+12,19,0)==19);
+	assert(lab_wired_prime()==-EBUSY);
+	assert(!lab_wired_send(reply,12));
+	assert(recv(sensors[0],reply,sizeof reply,0)==12);
+	assert(lab_wired_prime()==19);
+	assert(lab_wired_read(reply,sizeof reply)==19);
+	assert(!memcmp(reply,data+12,19));
+	assert(!lab_wired_send(reply,19));
+	assert(recv(sensors[1],reply,sizeof reply,0)==19);
+	assert(!memcmp(reply,data+12,19));
 	assert(lab_wired_read(reply,sizeof reply)==0);
 	lab_wired_close();
 	assert(lab_wired_read(reply,sizeof reply)==-ENOTCONN);

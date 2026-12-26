@@ -6,11 +6,12 @@ build lets the S31 recover timing and start access on its first Ethernet packet.
 Sensor data travels through Ethernet in both modes.
 
 The demo uses a fixed, modified OpenBTS-UMTS Band VII cell, a **public,
-disposable lab profile** and a single UDP endpoint in an isolated namespace.
+disposable lab profile** and a single UDP endpoint on the isolated lab link.
 Use a shielded, attenuated setup. Keep the sensor cable on a private network.
-Both modes allow one session per boot. The firmware handles
-one outstanding request at a time, up to eight per session, then attempts
-channel release. It does not provide general IP routing or automatic reconnect.
+Both modes default to one session per boot. The firmware handles one
+outstanding request at a time, up to eight per session, then attempts
+channel release. The Ethernet trigger can optionally accept later sessions.
+There is no general IP routing or automatic retry after a failed session.
 
 ## Build
 
@@ -33,7 +34,7 @@ and back up any existing firmware before flashing this project on the S31.
 
 ### Optional Ethernet trigger
 
-In `idf.py --preview menuconfig`, open **Wired UMTS lab**, select **Start one
+In `idf.py --preview menuconfig`, open **Wired UMTS lab**, select **Start a
 conducted lab session on the first Ethernet datagram**, save and rebuild.
 Check for `CONFIG_UMTS_WIRED_AUTONOMOUS=y` in sdkconfig. Keep this option off
 for the original USB test. The LTE project uses its own build configuration.
@@ -45,6 +46,21 @@ frame number, MIB, segmented SIB5 and local clock before starting access.
 It stops on acquisition failure. The [receiver notes](../nomodem/components/common/umts_acquire/README.md)
 describe the fixed lab parameters and checks.
 
+### More than one session per boot
+
+With the Ethernet trigger enabled, select **Accept another Ethernet session
+after clean release** (`CONFIG_UMTS_WIRED_REARM=y`). After eight responses or
+a two-second idle period the S31 requests release. Once it has checked the
+release command, sent Release Complete and closed the cellular socket and
+interface, it clears the previous access state. The Ethernet socket stays
+open. A datagram that arrives during release can start the next session.
+The board performs a fresh cell search and attach for each session.
+
+Keep the application to one outstanding request. UDP buffers are finite.
+Allow time for release and reattachment before timing out. The board stops on
+a failed session or release. Before rebooting in that case, confirm the cell
+has cleared the old channel. No data is replayed automatically across attaches.
+
 ## Conducted test
 
 1. Start the matching isolated cell and test subscriber. Check the dedicated
@@ -53,12 +69,20 @@ describe the fixed lab parameters and checks.
 
        sudo ip netns exec s31-echo python3 -I -u nomodem/apps/umts_prach/host/fixtures/ue_relay_lab.py
 
+   Alternatively, an Ethernet-triggered build with **Use the lab host tunnel
+   responder** (`CONFIG_UMTS_WIRED_TUNNEL_PEER=y`) selects 192.0.2.1.
+   Run this command on the Linux host with the existing 192.0.2.1 address
+   and the lab UE pool routed via `sgsntun`. It binds only to that device.
+   Use the responder matching your image.
+
+       python3 -I -u nomodem/apps/umts_prach/host/fixtures/ue_relay_lab.py --host-tunnel
+
 2. For the **Ethernet trigger**, skip the USB tools. Wait for the Ethernet link
    and the board IP to come up, then go to step 3. An optional serial observer
    can check for `AUTO_READY`. For the **default build**, wait to send sensor
    traffic until the PC prints `WIRED_READY`.
 
-   On the USB host install NumPy, SciPy and PySerial. Set `PORT` to USB-JTAG
+   For the default build only, install NumPy, SciPy and PySerial. Set `PORT` to USB-JTAG
    and `UART` to the independent UART0 adapter on the **same S31**. From
    the relay root run the following commands. The final command transmits.
    Use a fresh recording directory outside the checkout.
@@ -74,7 +98,7 @@ describe the fixed lab parameters and checks.
 
 The sensor queues its first request during cell acquisition. Once the bearer
 opens, two seconds of idle time ends the session. Valid requests contain 1–52
-bytes. The fixture at 192.0.2.2 port 39031 returns `OK:` and the reversed
+bytes. The fixture on UDP port 39031 returns `OK:` and the reversed
 payload. The relay accepts replies up to 128 bytes.
 
 Look for eight verified sensor responses and eight matching fixture exchanges.
@@ -84,3 +108,19 @@ The USB test reports `WIRED_FORWARDED count=8 released=1`.
 Confirm the cell received Release Complete
 and stopped dedicated-channel processing. A successful local send alone cannot
 establish delivery. Keep raw traces private.
+
+## Test repeated sessions
+
+With both the Ethernet trigger and rearming enabled, run the following
+instead of the default eight-packet sensor. Supply the board's private
+address if it differs from the default.
+
+    python3 umts/sensor.py --check-rearm
+
+The sensor sends eight packets, then immediately sends a ninth from a
+second socket during the first release. It waits eight seconds after that
+reply and sends two final packets from the original socket. Check for 11
+verified replies, three separate attaches and three Release Complete
+messages on the cell. A passive serial log can confirm three `AUTO_REARM`
+events, with no intervening reboot. The three sessions should carry eight,
+one and two requests respectively.
