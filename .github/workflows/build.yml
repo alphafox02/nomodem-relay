@@ -36,3 +36,15 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh"
           idf.py --preview -DIDF_TARGET=esp32s31 build
+      - name: Build the Ethernet-triggered 3G lab image with rearming
+        shell: bash
+        working-directory: umts
+        run: |
+          . "$IDF_PATH/export.sh"
+          sdkconfig="$RUNNER_TEMP/umts-rearm.config"
+          printf '%s\n' CONFIG_UMTS_WIRED_AUTONOMOUS=y CONFIG_UMTS_WIRED_REARM=y \
+            CONFIG_UMTS_WIRED_TUNNEL_PEER=y > "$sdkconfig"
+          idf.py --preview -B build-rearm -DSDKCONFIG="$sdkconfig" -DIDF_TARGET=esp32s31 build
+          for option in AUTONOMOUS REARM TUNNEL_PEER; do
+            grep -qx "CONFIG_UMTS_WIRED_${option}=y" "$sdkconfig"
+          done
