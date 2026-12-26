@@ -7,7 +7,7 @@ up to 52 bytes. Changing modes requires flashing the other image.
 | Image | Project | Operation |
 | --- | --- | --- |
 | LTE | Repository root | Configurable server, queued delivery and reconnect |
-| Experimental UMTS | [umts/](umts/README.md) | One host-assisted 3G session with up to eight requests to an isolated lab fixture |
+| Experimental UMTS | [umts/](umts/README.md) | One lab session, up to eight requests. USB control by default or experimental Ethernet trigger with on-board timing |
 
 Use `git submodule update --init` after switching revisions. Both images
 build against the pinned [NoModem S31 fork](https://github.com/alphafox02/NoModem/tree/esp32s31).

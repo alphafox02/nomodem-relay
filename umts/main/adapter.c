@@ -28,7 +28,8 @@ static int64_t now_us(void)
 
 static int fd = -1;
 static struct sockaddr_in local, peer;
-static int pending;
+static int pending, primed;
+static uint8_t first[LAB_SENSOR_MAX];
 
 int lab_wired_start(void)
 {
@@ -48,6 +49,8 @@ void lab_wired_close(void)
 {
 	if (fd >= 0) close(fd);
 	fd = -1;
+	primed = 0;
+	memset(first, 0, sizeof first);
 	pending = 0;
 	memset(&peer, 0, sizeof peer);
 }
@@ -56,10 +59,15 @@ int lab_wired_arm(void)
 {
 	if (fd >= 0) return -EBUSY;
 #ifdef ESP_PLATFORM
+#if CONFIG_UMTS_WIRED_AUTONOMOUS
+	/* An unattended sensor might be cabled after the board has booted. */
+	while (!wired_link_up()) vTaskDelay(pdMS_TO_TICKS(100));
+#else
 	/* Let the PHY finish auto-negotiating after the UART resets the board. */
 	for (int i = 0; i < 50 && !wired_link_up(); i++)
 		vTaskDelay(pdMS_TO_TICKS(50));
 	if (!wired_link_up()) return -ENETDOWN;
+#endif
 #endif
 	fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	if (fd < 0) return -errno;
@@ -71,10 +79,24 @@ int lab_wired_arm(void)
 	return 0;
 }
 
+int lab_wired_prime(void)
+{
+	if (primed) return -EBUSY;
+	int n = lab_wired_read(first, sizeof first);
+	if (n > 0) primed = n;
+	return n;
+}
+
 int lab_wired_read(uint8_t *data, unsigned capacity)
 {
 	if (!data || capacity < LAB_SENSOR_MAX) return -EINVAL;
 	if (fd < 0) return -ENOTCONN;
+	if (primed) {
+		int n = primed;
+		memcpy(data, first, n);
+		primed = 0;
+		return n;
+	}
 	if (pending) return -EBUSY;
 	const int64_t until = now_us() + 2000000;
 	for (;;) {
@@ -104,7 +126,7 @@ int lab_wired_read(uint8_t *data, unsigned capacity)
 
 int lab_wired_send(const uint8_t *data, unsigned length)
 {
-	if (!pending || fd < 0) return -ENOTCONN;
+	if (!pending || primed || fd < 0) return -ENOTCONN;
 	if (!data || !length || length > LAB_REPLY_MAX) return -EINVAL;
 	pending = 0;
 #ifdef ESP_PLATFORM

@@ -14,4 +14,13 @@ menu "Wired UMTS lab"
         help
             Use this on a directly connected PC with a fixed address.
             Both endpoints must have distinct addresses in the same /24.
+    config UMTS_WIRED_AUTONOMOUS
+        bool "Start one conducted lab session on the first Ethernet datagram"
+        depends on UMTS_PUBLIC_LAB_SIM && IDF_TARGET_ESP32S31
+        default n
+        help
+            No serial arming step. A packet on the isolated wired port may
+            initiate RF transmission after on-board broadcast validation.
+            Use only with the attenuated Band VII lab fixture. One session
+            per boot, with at most eight sensor exchanges.
 endmenu

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Run on the isolated wired sensor machine after the host arms the board."""
+"""Run on the isolated wired sensor machine when ready. This can trigger RF on the automatic build."""
 import argparse
 import ipaddress
 import socket

@@ -30,6 +30,12 @@ int main(void)
 	for (unsigned i=1;i<=LAB_SENSOR_MAX;++i) {
 		int s=sensors[i%2];
 		assert(send(s,data,i,0)==(int)i);
+		if (i==1) {
+			assert(lab_wired_prime()==1);
+			assert(lab_wired_prime()==-EBUSY);
+			assert(lab_wired_send(data,1)==-ENOTCONN);
+			assert(lab_wired_read(reply,0)==-EINVAL);
+		}
 		assert(lab_wired_read(reply,sizeof reply)==(int)i);
 		assert(!memcmp(data,reply,i));
 		assert(lab_wired_read(reply,sizeof reply)==-EBUSY);
